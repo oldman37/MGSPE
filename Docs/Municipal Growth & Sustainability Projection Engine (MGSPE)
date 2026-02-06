@@ -1,0 +1,191 @@
+# Municipal Growth & Sustainability Projection Engine (MGSPE)
+**Technical Design Document v1.0**
+
+## 1. Executive Summary
+**Objective:** Develop a web-based application to visualize the long-term fiscal health of a county government.
+**Core Problem:** Government costs (inflation, step-costs) often outpace organic revenue growth. This tool helps officials identify the "Fiscal Cliff"—the exact year when a deficit will occur—and calculates the specific policy changes (tax hikes, service cuts) required to prevent it.
+
+---
+
+## 2. Technical Stack
+Given the requirement for complex mathematical modeling and existing Azure experience:
+
+| Component | Technology | Rationale |
+| :--- | :--- | :--- |
+| **Backend** | **Python (FastAPI)** | High performance, native support for Pandas/NumPy (financial math), and easy Swagger documentation. |
+| **Frontend** | **React (Vite)** | Responsive dashboarding; excellent libraries for data visualization (Recharts/Chart.js). |
+| **Database** | **PostgreSQL** | Relational integrity is crucial for linking fiscal years, districts, and financial line items. |
+| **Auth** | **Azure AD** | Secure access control (leveraging existing inventory system tenant). |
+| **Hosting** | **Docker / Azure App Service** | Containerized deployment for easy scaling and updates. |
+
+---
+
+## 3. Database Schema
+The data model separates **Static Reality** (historical data) from **Dynamic Assumptions** (user projections).
+
+### Core Tables
+**1. `Districts`** (The Entity)
+* `id` (PK), `name`
+* `total_assessed_property_value` (Decimal)
+* `current_millage_rate` (Decimal)
+* `bond_rating` (String)
+
+**2. `Fiscal_Years`** (Time Series)
+* `id` (PK), `district_id` (FK)
+* `year` (Int) - *e.g., 2026*
+* `population_count` (Int)
+* `total_revenue` (Decimal)
+* `total_expenses` (Decimal)
+
+**3. `Capital_Triggers`** (The "Step Costs")
+* *Defines major infrastructure requirements based on population thresholds.*
+* `id` (PK)
+* `name` (e.g., "New High School")
+* `trigger_population` (Int) - *e.g., 55,000*
+* `capital_cost` (Decimal) - *One-time build cost*
+* `annual_operating_cost` (Decimal) - *Ongoing staffing/maintenance*
+
+**4. `Scenarios`** (User Sandboxes)
+* `id` (PK), `user_id` (AzureID)
+* `name` (e.g., "High Inflation Scenario")
+* `assumed_pop_growth` (Float)
+* `assumed_inflation` (Float)
+
+---
+
+## 4. The Mathematical Engine
+The backend logic consists of three distinct calculation layers.
+
+### Layer A: Linear Projection
+Standard compounding growth for baseline operations.
+
+$$Projected\_Exp = Current\_Exp \times (1 + Inflation\_Rate)^t$$
+$$Projected\_Rev = Current\_Rev \times (1 + (Pop\_Growth + Organic\_Growth))^t$$
+
+### Layer B: Step-Function Logic (The "Gotchas")
+Before finalizing a year's projection, the system checks the `Capital_Triggers` table.
+
+*Logic:*
+```python
+if current_population > trigger_threshold AND trigger_has_not_fired_yet:
+    expenses += capital_cost (One Time)
+    expenses += annual_operating_cost (Recurring)
+
+
+    Layer C: The Solvency Fix (Tax Calculator)If a deficit is detected (Revenue - Expenses < 0), the system calculates the required tax hike based on property values.Formula:$$Deficit = |Revenue - Expenses|$$$$Value\_of\_1\_Mill = \frac{Total\_Assessed\_Value}{1000}$$$$Required\_Millage\_Hike = \frac{Deficit}{Value\_of\_1\_Mill}$$
+
+
+    {
+  "district_id": 1,
+  "start_year": 2026,
+  "years_to_project": 10,
+  "assumptions": {
+    "population_growth_rate": 0.02,
+    "expense_inflation_rate": 0.03,
+    "revenue_growth_rate": 0.015
+  }
+}
+
+[
+  {
+    "year": 2027,
+    "population": 51000,
+    "revenue": 25000000,
+    "expenses": 25500000,
+    "net_position": -500000,
+    "solvency_alert": {
+      "status": "DEFICIT",
+      "required_tax_hike_percent": 2.1,
+      "required_new_millage_rate": 2.45
+    },
+    "triggered_events": []
+  },
+  {
+    "year": 2028,
+    "population": 52020,
+    "revenue": 25500000,
+    "expenses": 28000000,
+    "net_position": -2500000,
+    "triggered_events": ["New Fire Station (Pop > 52k)"]
+  }
+]
+
+6. Frontend Visualization (UX)
+Dashboard Layout:
+
+The Control Panel (Left Sidebar):
+
+Sliders for "Population Growth" (0-5%).
+
+Sliders for "Inflation" (0-10%).
+
+Toggle for "Allow Tax Hikes" (Auto-balance budget).
+
+The Main Graph (Center):
+
+Dual-Line Chart: Revenue (Green) vs. Expenses (Red).
+
+Intersection Point = "Fiscal Cliff".
+
+The KPI Cards (Top):
+
+"Years until Insolvency"
+
+"Projected 10-Year Deficit"
+
+"Required Millage Increase"
+
+
+7. Implementation Roadmap
+Phase 1: The Prototype (Weeks 1-2)
+Goal: Prove the math works in a generic environment.
+
+Tasks:
+
+Initialize Python/FastAPI repo.
+
+Implement "Layer A" (Linear Projection) logic.
+
+Create a simple HTML frontend interacting with the API via fetch().
+
+No Database yet (hardcoded JSON).
+
+Phase 2: The Data Layer (Weeks 3-4)
+Goal: Persist data and handle real-world complexities.
+
+Tasks:
+
+Spin up PostgreSQL.
+
+Create Districts and Capital_Triggers tables.
+
+Implement "Layer B" (Step-Function) logic.
+
+Build a CSV importer for county budget spreadsheets.
+
+Phase 3: Intelligence & Auth (Weeks 5-6)
+Goal: Make it actionable and secure.
+
+Tasks:
+
+Implement "Layer C" (Solvency Fix/Tax Calculator).
+
+Integrate Azure AD OIDC wrapper.
+
+Polish Frontend UI (Chart.js animations, loading states).
+
+Phase 4: Deployment
+Tasks:
+
+Dockerize the application.
+
+Deploy to Azure App Service or Internal County Server.
+
+Set up CI/CD pipeline (GitHub Actions).
+
+8. Future Features
+Bond Amortization: Automatically calculate debt service schedules when a capital trigger fires.
+
+Department Granularity: Break down expenses by Police, Fire, School, etc., to see which department drives the deficit.
+
+PDF Reporting: Generate a formatted "Board Packet" report for County Commission meetings.
